@@ -3,7 +3,11 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 BASE_DIR = Path(__file__).resolve().parent.parent  # thư mục backend/
+# Đọc backend/.env (không ghi đè biến môi trường đã đặt sẵn, ví dụ khi chạy test).
+load_dotenv(BASE_DIR / ".env")
 DATA_DIR = BASE_DIR / "data"
 STORAGE_DIR = BASE_DIR / "storage"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -45,6 +49,9 @@ ADDON_PRICE_PER_GB_MONTH = _int("ADDON_PRICE_PER_GB_MONTH", 9000)  # VNĐ / GB /
 SYNC_INTERVAL_MINUTES = _int("SYNC_INTERVAL_MINUTES", 15)
 SYNC_LIMIT = _int("SYNC_LIMIT", 100)  # số video tối đa lấy mỗi lần đồng bộ kênh
 YTDLP_COOKIES_FILE = os.getenv("YTDLP_COOKIES_FILE", "")
+# Cookie Douyin (JSON do frontend/e2e/harvest-douyin-cookies.mjs thu tu Edge) de tu kiem tra live Douyin.
+DOUYIN_COOKIES_FILE = Path(os.getenv("DOUYIN_COOKIES_FILE") or STORAGE_DIR / "douyin-cookies.json")
+DOUYIN_AUTO_HARVEST = _bool("DOUYIN_AUTO_HARVEST", True)
 FFMPEG_BIN = os.getenv("FFMPEG_BIN", "ffmpeg")
 
 # Chế độ chạy LOCAL: mở khóa toàn bộ — không giới hạn số kênh/dung lượng theo gói,

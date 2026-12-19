@@ -85,8 +85,14 @@ Hoặc dùng script `run-dev.ps1` ở thư mục gốc.
   tải lại về máy (tự phân giải lại link gốc; video DASH tách hình/tiếng như
   YouTube được tải xuống rồi **gộp tiếng bằng ffmpeg** trước khi trả file), xóa.
   Riêng livestream có thêm **Ghi live ngay**: dán link trang live
-  (YouTube/TikTok...) hoặc link luồng trực tiếp (.m3u8/.flv/RTMP) — link trang
-  được phân giải bằng yt-dlp thành luồng thật trước khi ghi; backend ghi file
+  (YouTube/TikTok/Douyin...) hoặc link luồng trực tiếp (.m3u8/.flv/RTMP) — link trang
+  được phân giải bằng yt-dlp thành luồng thật trước khi ghi. Khi gắn với một
+  kênh đã thêm, có thể để trống link: hệ thống tự kiểm tra kênh YouTube/TikTok/Douyin
+  có đang live hay không, ghi ngay nếu có và báo rõ khi chưa live/không kiểm tra được
+  (Douyin cần cookie do `cd frontend; node e2e/harvest-douyin-cookies.mjs` thu từ Edge,
+  lưu ở `backend/storage/douyin-cookies.json` — file này nằm trong thư mục bị git bỏ qua;
+  backend tự thu lại khi thiếu trên máy dev);
+  backend ghi file
   MP4 bằng ffmpeg về `backend/storage/lives/`, bấm **Dừng ghi** để hoàn tất
   file rồi tải về máy bằng nút **Tải file đã ghi**.
 - **Nâng cấp**: 4 gói giống bản gốc (Miễn phí 0đ/1 kênh/10GB, Khởi đầu

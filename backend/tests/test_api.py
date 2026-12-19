@@ -192,6 +192,65 @@ def main():
         for clip_file in (lives_dir / "clips").glob(f"live-{trim_id}_*.mp4"):
             clip_file.unlink(missing_ok=True)
 
+        # --- Tu kiem tra live cua kenh khi de trong URL (YouTube/TikTok/Douyin) ---
+        import json as _json
+        from app.downloader import (
+            _douyin_ids, _douyin_live_from_profile, _live_candidates, _pick_room_stream,
+            find_live_page,
+        )
+        check("sinh URL /live cho kenh YouTube",
+              _live_candidates("https://www.youtube.com/@Foo/videos?x=1")
+              == ["https://www.youtube.com/@Foo/live"])
+        check("sinh URL /live cho kenh TikTok",
+              _live_candidates("https://www.tiktok.com/@foo.bar/video/123")
+              == ["https://www.tiktok.com/@foo.bar/live"])
+        check("profile Douyin offline -> chua live",
+              _douyin_live_from_profile({"live_status": 0, "room_id_str": "0"}) is None)
+        _dy_room = _json.dumps({"status": 2, "owner": {"web_rid": "395770756845"},
+                                "stream_url": {"hls_pull_url_map": {"SD1": "sd", "HD1": "hd"}}})
+        _dy_live = _douyin_live_from_profile(
+            {"live_status": 1, "room_data": _dy_room, "nickname": "Ken Douyin"})
+        check("profile Douyin dang live -> lay stream tu room_data",
+              _dy_live is not None and _dy_live["stream_url"] == "hd"
+              and _dy_live["web_rid"] == "395770756845"
+              and _dy_live["title"] == "Ken Douyin", str(_dy_live))
+        check("profile Douyin room_data chua live -> None",
+              _douyin_live_from_profile(
+                  {"live_status": 1, "room_data": _json.dumps({"status": 4})}) is None)
+        check("tach web_rid tu link phong live Douyin",
+              _douyin_ids("https://live.douyin.com/395770756845?a=1") == (None, "395770756845"))
+        check("tach sec_uid tu link kenh Douyin",
+              _douyin_ids("https://www.douyin.com/user/MS4wLjABAAAAxyz") == ("MS4wLjABAAAAxyz", None))
+        check("chon stream HLS chat luong cao nhat",
+              _pick_room_stream({"hls_pull_url_map": {"SD1": "sd", "HD1": "hd"},
+                                 "flv_pull_url_map": {"HD1": "flv"}}) == "hd")
+        check("chon stream FLV khi khong co HLS",
+              _pick_room_stream({"flv_pull_url": {"HD1": "flv"}, "rtmp_pull_url": "rtmp"}) == "flv")
+        # Thiếu cookie Douyin (tắt tự thu lại để test không phụ thuộc Edge/mạng):
+        _orig_cookies, _orig_auto = config.DOUYIN_COOKIES_FILE, config.DOUYIN_AUTO_HARVEST
+        config.DOUYIN_COOKIES_FILE = config.STORAGE_DIR / "khong-ton-tai.json"
+        config.DOUYIN_AUTO_HARVEST = False
+        try:
+            try:
+                find_live_page("https://www.douyin.com/user/MS4wLjABAAAAtest")
+                douyin_msg = ""
+            except Exception as exc:
+                douyin_msg = str(exc)
+            r = client.post("/api/channels", json={
+                "url": "https://www.douyin.com/user/MS4wLjABAAAAtest2",
+                "display_name": "Kenh test Douyin"})
+            dy_id = r.json()["id"]
+            r = client.post("/api/lives/record", json={
+                "channel_id": dy_id, "title": "", "stream_url": ""})
+            check("de trong URL voi kenh Douyin thieu cookie bi chan (400)",
+                  r.status_code == 400 and "cookie" in r.json().get("detail", "").lower(), r.text)
+            r = client.get(f"/api/lives?channel_id={dy_id}")
+            check("khong tao ban ghi khi chua kiem tra duoc live", r.json() == [], r.text)
+        finally:
+            config.DOUYIN_COOKIES_FILE, config.DOUYIN_AUTO_HARVEST = _orig_cookies, _orig_auto
+        check("thieu cookie Douyin thi bao cach thu cookie",
+              "cookie" in douyin_msg.lower(), douyin_msg)
+
         # --- Demo user co du lieu mau ---
         demo = TestClient(app)
         r = demo.post("/api/auth/login", json={"username": "demo", "password": "Demo@123"})

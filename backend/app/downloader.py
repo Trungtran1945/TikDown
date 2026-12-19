@@ -4,9 +4,13 @@
 Mọi hàm đều đồng bộ (blocking) — tầng API gọi qua asyncio.to_thread.
 Lỗi được gói thành DownloadError với thông báo tiếng Việt thân thiện.
 """
+import json
 import re
+import shutil
+import subprocess
 from urllib.parse import urlparse
 
+import httpx
 import yt_dlp
 
 from . import config
@@ -278,6 +282,15 @@ def resolve_stream(url: str) -> dict:
                 "page_url": url, "platform": platform}
     if not url.startswith("http"):
         raise DownloadError("Link chưa hợp lệ (phải bắt đầu bằng http:// hoặc https://).")
+    if platform == "douyin":
+        # Link phòng live/kênh Douyin: yt-dlp không hỗ trợ, dùng API web của Douyin.
+        sec_uid, web_rid = _douyin_ids(url)
+        if sec_uid or web_rid:
+            found = _find_douyin_live(url)
+            if not found:
+                raise DownloadError("Kênh Douyin này hiện chưa có live. Khi họ bắt đầu phát, hãy thử lại.")
+            return {"stream_url": found["stream_url"], "title": found.get("title") or "",
+                    "is_live": True, "page_url": found["page_url"], "platform": platform}
     try:
         with yt_dlp.YoutubeDL(_opts()) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -317,6 +330,220 @@ def resolve_stream(url: str) -> dict:
         "page_url": info.get("webpage_url") or url,
         "platform": platform,
     }
+
+
+def _live_candidates(channel_url: str) -> list[str]:
+    """URL trang live ứng viên suy ra từ URL kênh (YouTube/TikTok, Douyin khi đã là link phòng live)."""
+    url = (channel_url or "").strip()
+    if not url.startswith("http"):
+        return []
+    parsed = urlparse(url)
+    path = parsed.path.rstrip("/")
+    platform = detect_platform(url)
+    if platform == "youtube":
+        for suffix in ("/videos", "/streams", "/shorts", "/playlists"):
+            if path.endswith(suffix):
+                path = path[: -len(suffix)]
+                break
+        if path.endswith("/live"):
+            return [url]
+        return [f"https://{parsed.netloc}{path}/live"]
+    if platform == "tiktok":
+        m = re.match(r"/@[\w.\-]+", path)
+        if not m:
+            return []
+        return [f"https://{parsed.netloc}{m.group(0)}/live"]
+    return []
+
+
+def _douyin_cookie_header(harvest_url: str = "") -> str:
+    """Header Cookie Douyin từ file đã thu; thiếu thì thử thu lại bằng Edge (máy dev local)."""
+    path = config.DOUYIN_COOKIES_FILE
+
+    def load() -> str:
+        try:
+            items = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return ""
+        return "; ".join(
+            f"{c.get('name')}={c.get('value')}" for c in items
+            if c.get("name") and c.get("value") is not None
+            and "douyin" in str(c.get("domain") or ""))
+
+    header = load() if path.is_file() else ""
+    if not header and config.DOUYIN_AUTO_HARVEST:
+        script = config.BASE_DIR.parent / "frontend" / "e2e" / "harvest-douyin-cookies.mjs"
+        node = shutil.which("node")
+        if node and script.is_file():
+            try:
+                subprocess.run([node, str(script), harvest_url or "https://www.douyin.com/"],
+                               cwd=str(script.parent.parent), timeout=180, capture_output=True)
+            except Exception:
+                pass
+            header = load()
+    return header
+
+
+def _douyin_ids(url: str):
+    """(sec_uid, room_id) suy từ URL Douyin; link rút gọn v.douyin.com thì theo redirect."""
+    parsed = urlparse(url or "")
+    host = parsed.hostname or ""
+    if "live.douyin.com" in host:
+        m = re.search(r"/(\d+)", parsed.path)
+        return None, (m.group(1) if m else None)
+    m = re.search(r"/user/([\w\-]+)", parsed.path)
+    if m:
+        return m.group(1), None
+    if "v.douyin.com" in host:
+        try:
+            r = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=20, follow_redirects=True)
+            return _douyin_ids(str(r.url))
+        except Exception:
+            pass
+    return None, None
+
+
+def _douyin_room_data(user: dict) -> dict:
+    """Trường room_data (chuỗi JSON) trong profile API: thông tin phòng khi đang live."""
+    raw = user.get("room_data") or {}
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _douyin_live_from_profile(user: dict) -> dict | None:
+    """Phòng đang live lấy từ profile API (room_data đã chứa sẵn link stream)."""
+    if str(user.get("live_status") or 0) != "1":
+        return None
+    room = _douyin_room_data(user)
+    if str(room.get("status") or "") != "2":
+        return None
+    stream = _pick_room_stream(room.get("stream_url") or {})
+    if not stream:
+        return None
+    return {"web_rid": str((room.get("owner") or {}).get("web_rid") or ""),
+            "title": user.get("nickname") or "", "stream_url": stream}
+
+
+def _pick_room_stream(stream: dict) -> str:
+    hls = stream.get("hls_pull_url_map") or {}
+    for quality in ("FULL_HD1", "HD1", "HD", "SD2", "SD1"):
+        if hls.get(quality):
+            return hls[quality]
+    if hls:
+        return next(iter(hls.values()))
+    if stream.get("hls_pull_url"):
+        return stream["hls_pull_url"]
+    flv = stream.get("flv_pull_url_map") or stream.get("flv_pull_url") or {}
+    for quality in ("FULL_HD1", "HD1", "SD2", "SD1"):
+        if flv.get(quality):
+            return flv[quality]
+    if flv:
+        return next(iter(flv.values()))
+    return stream.get("rtmp_pull_url") or ""
+
+
+def _douyin_get_json(url: str, params: dict, cookie: str, referer: str) -> dict:
+    try:
+        r = httpx.get(url, params=params, timeout=20, follow_redirects=True,
+                      headers={"User-Agent": USER_AGENT, "Cookie": cookie, "Referer": referer})
+        return r.json()
+    except Exception:
+        return {}
+
+
+def _douyin_enter(web_rid: str, cookie: str) -> dict | None:
+    """Vào phòng live theo mã phòng trên URL (web_rid) để lấy link stream."""
+    data = _douyin_get_json(
+        "https://live.douyin.com/webcast/room/web/enter/",
+        {"aid": "6383", "web_rid": web_rid, "live_id": "1", "device_platform": "web",
+         "language": "zh-CN", "cookie_enabled": "true", "screen_width": "1920",
+         "screen_height": "1080", "browser_language": "zh-CN", "browser_platform": "Win32",
+         "browser_name": "Chrome", "browser_version": "140.0.0.0",
+         "os_name": "Windows", "os_version": "10", "channel": "channel_pc_web",
+         "device_id": "0"},
+        cookie, f"https://live.douyin.com/{web_rid}")
+    rooms = (data.get("data") or {}).get("data") or []
+    room = rooms[0] if rooms else {}
+    if not room or str(room.get("status") or "") != "2":
+        return None
+    return {"web_rid": web_rid, "title": room.get("title") or "",
+            "stream_url": _pick_room_stream(room.get("stream_url") or {})}
+
+
+def _find_douyin_live(channel_url: str) -> dict | None:
+    """Tự kiểm tra Douyin: link phòng live dùng enter API; link kênh dùng profile API."""
+    sec_uid, web_rid = _douyin_ids(channel_url)
+    cookie = _douyin_cookie_header(channel_url)
+    if not cookie:
+        raise DownloadError(
+            "Chưa có cookie Douyin để tự kiểm tra live. Hãy chạy một lần lệnh "
+            "`cd frontend; node e2e/harvest-douyin-cookies.mjs` (cần Edge, trên máy dev) "
+            "rồi thử lại, hoặc nhập trực tiếp link live.douyin.com/... vào ô link.")
+    if web_rid:
+        info = _douyin_enter(web_rid, cookie)
+        return {"page_url": f"https://live.douyin.com/{web_rid}", **info} if info else None
+    if not sec_uid:
+        raise DownloadError(
+            "Không suy ra được kênh Douyin từ URL này. Hãy nhập trực tiếp link "
+            "live.douyin.com/... hoặc link kênh www.douyin.com/user/...")
+    data = _douyin_get_json(
+        "https://www.douyin.com/aweme/v1/web/user/profile/other/",
+        {"device_platform": "webapp", "aid": "6383", "channel": "channel_pc_web",
+         "publish_video_strategy_type": "2", "source": "channel_pc_web",
+         "sec_user_id": sec_uid},
+        cookie, f"https://www.douyin.com/user/{sec_uid}")
+    user = data.get("user") or (data.get("data") or {}).get("user") or {}
+    if not user:
+        raise DownloadError(
+            "Cookie Douyin đã hết hạn hoặc bị chặn. Hãy thu lại cookie: "
+            "`cd frontend; node e2e/harvest-douyin-cookies.mjs` rồi thử lại, "
+            "hoặc nhập trực tiếp link live.douyin.com/... vào ô link.")
+    info = _douyin_live_from_profile(user)
+    if info is None:
+        return None
+    page_url = (f"https://live.douyin.com/{info['web_rid']}"
+                if info.get("web_rid") else channel_url)
+    return {"page_url": page_url, **info}
+
+
+def find_live_page(channel_url: str) -> dict | None:
+    """Kênh có đang live không? Trả {"page_url", "title"} nếu có, None nếu chắc chắn chưa live.
+
+    Ném DownloadError khi không kiểm tra được (lỗi mạng/bị chặn/nền tảng chưa hỗ trợ)
+    để phân biệt rõ với "chưa live" — người dùng sẽ nhập URL buổi live thủ công."""
+    platform = detect_platform(channel_url)
+    if platform == "douyin":
+        return _find_douyin_live(channel_url)
+    candidates = _live_candidates(channel_url)
+    if not candidates:
+        if platform in ("youtube", "tiktok"):
+            raise DownloadError("Không suy ra được trang live từ URL kênh này. Hãy nhập trực tiếp link buổi live vào ô link.")
+        raise DownloadError(
+            f"Chưa hỗ trợ tự kiểm tra live cho kênh {PLATFORM_NAMES.get(platform, platform)}. "
+            "Hãy nhập trực tiếp link buổi live vào ô link.")
+    for cand in candidates:
+        try:
+            with yt_dlp.YoutubeDL(_opts()) as ydl:
+                info = ydl.extract_info(cand, download=False)
+        except yt_dlp.utils.DownloadError as exc:
+            # yt-dlp bao "The channel is not currently live" khi kênh chưa phát.
+            if "not currently live" in str(exc).lower():
+                continue
+            raise DownloadError(_friendly_error(str(exc))) from exc
+        except Exception as exc:
+            raise DownloadError(f"Không kiểm tra được live: {exc}") from exc
+        if not info:
+            continue
+        entry = _first_entry(info)
+        target = entry if entry is not None and "formats" not in info else info
+        if bool(target.get("is_live")) or target.get("live_status") == "is_live":
+            return {"page_url": target.get("webpage_url") or cand,
+                    "title": target.get("title") or ""}
+    return None
 
 
 def _friendly_error(msg: str) -> str:

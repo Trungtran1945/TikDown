@@ -39,9 +39,14 @@ export function RecordLiveForm({ channels, presetChannelId, onStarted }: {
   const [channelId, setChannelId] = useState<string>(
     presetChannelId ? String(presetChannelId) : "");
   const [busy, setBusy] = useState(false);
+  const autoCheck = !streamUrl.trim() && Boolean(channelId);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!streamUrl.trim() && !channelId) {
+      toast("Hãy nhập link buổi live hoặc chọn kênh để tự kiểm tra live.", "error");
+      return;
+    }
     setBusy(true);
     try {
       const created = await api.post<LiveItem>("/api/lives/record", {
@@ -68,9 +73,10 @@ export function RecordLiveForm({ channels, presetChannelId, onStarted }: {
       </div>
       <div>
         <label htmlFor="rec-url" className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">
-          Link trang live (YouTube/TikTok...) hoặc luồng trực tiếp (.m3u8 / .flv / RTMP)
+          Link trang live (YouTube/TikTok/Douyin...) hoặc luồng trực tiếp (.m3u8 / .flv / RTMP);
+          để trống để tự kiểm tra kênh đã chọn có đang live
         </label>
-        <input id="rec-url" required value={streamUrl} onChange={(e) => setStreamUrl(e.target.value)}
+        <input id="rec-url" value={streamUrl} onChange={(e) => setStreamUrl(e.target.value)}
           placeholder="https://www.youtube.com/watch?v=... hoặc https://.../stream.m3u8" className={inputCls} />
       </div>
       <div className="flex items-end gap-2">
@@ -86,7 +92,8 @@ export function RecordLiveForm({ channels, presetChannelId, onStarted }: {
         )}
         <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 font-semibold whitespace-nowrap text-white shadow transition hover:bg-red-700 disabled:opacity-60">
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-4 w-4 fill-current" />}
-          {busy ? "Đang khởi động..." : "Bắt đầu ghi live"}
+          {busy ? (autoCheck ? "Đang kiểm tra live..." : "Đang khởi động...")
+            : (autoCheck ? "Kiểm tra live & ghi ngay" : "Bắt đầu ghi live")}
         </button>
       </div>
       <p className="text-xs text-slate-400 md:col-span-3">

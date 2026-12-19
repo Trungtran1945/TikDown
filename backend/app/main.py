@@ -29,7 +29,7 @@ from . import config
 from .db import SessionLocal, get_db, init_db
 from .downloader import (
     PLATFORM_NAMES, DownloadError, USER_AGENT, detect_platform,
-    extract_channel, parse_video, resolve_stream, username_from_url,
+    extract_channel, find_live_page, parse_video, resolve_stream, username_from_url,
 )
 from .models import (
     Channel, Live, PaymentOrder, Plan, StorageAddon, Subscription,
@@ -993,16 +993,36 @@ def record_live(payload: LiveRecordIn, db: Session = Depends(get_db),
 
     Nhận cả link luồng trực tiếp (.m3u8/.flv/RTMP) lẫn link trang live
     (YouTube/TikTok...): link trang được phân giải bằng yt-dlp thành luồng thật
-    trước khi ghi. Chỉ ghi nội dung thuộc quyền của bạn."""
+    trước khi ghi. Bỏ trống stream_url kèm channel_id để hệ thống tự kiểm tra
+    kênh có đang live hay không (YouTube/TikTok; Douyin từ link phòng live).
+    Chỉ ghi nội dung thuộc quyền của bạn."""
     stream_url = payload.stream_url.strip()
-    try:
-        resolved = resolve_stream(stream_url)
-    except DownloadError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    channel = _owned_channel(db, user, payload.channel_id) if payload.channel_id else None
+    if not stream_url:
+        if channel is None:
+            raise HTTPException(400, "Hãy nhập link buổi live hoặc chọn một kênh để tự kiểm tra live.")
+        try:
+            found_live = find_live_page(channel.url)
+        except DownloadError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if not found_live:
+            raise HTTPException(400, f"Kênh {channel.display_name} hiện chưa có live. "
+                                     "Khi họ bắt đầu phát, hãy bấm lại nút này.")
+        stream_url = found_live["page_url"]
+        direct_stream = found_live.get("stream_url") or ""
+    else:
+        direct_stream = ""
+    if direct_stream:
+        # Douyin: API phong live da tra san luong truc tiep, ghi thang khong can phan giai lai.
+        resolved = {"stream_url": direct_stream, "title": found_live.get("title") or "",
+                    "page_url": stream_url}
+    else:
+        try:
+            resolved = resolve_stream(stream_url)
+        except DownloadError as exc:
+            raise HTTPException(400, str(exc)) from exc
     direct_url = resolved["stream_url"]
-    if payload.channel_id:
-        _owned_channel(db, user, payload.channel_id)
-    live = Live(user_id=user.id, channel_id=payload.channel_id,
+    live = Live(user_id=user.id, channel_id=channel.id if channel else None,
                 title=payload.title.strip() or resolved.get("title") or "Buổi ghi trực tiếp",
                 stream_url=resolved.get("page_url") or stream_url, status="recording",
                 started_at=iso(utcnow()))

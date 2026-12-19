@@ -85,7 +85,8 @@ class LiveCreate(BaseModel):
 class LiveRecordIn(BaseModel):
     channel_id: Optional[int] = None
     title: str = ""
-    stream_url: str
+    # Để trống kèm channel_id: backend tự kiểm tra kênh có đang live hay không.
+    stream_url: str = ""
 
 
 class LiveTrimIn(BaseModel):
