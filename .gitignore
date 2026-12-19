@@ -1,0 +1,14 @@
+# Môi trường và dữ liệu local — không đưa vào git
+backend/.venv/
+backend/.env
+backend/data/*.db
+backend/storage/*
+!backend/storage/.gitkeep
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+*.log
+__pycache__/
+*.tsbuildinfo

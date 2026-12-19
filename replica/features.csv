@@ -1,0 +1,24 @@
+feature,area,priority,original,clone,notes
+Trang chu hero va gioi thieu,home,must,yes,yes,
+Tai nhanh bang link (xem truoc + chon dinh dang),download,must,yes,yes,Bang yt-dlp qua backend cua ban clone; DASH tu gop tieng bang ffmpeg
+Ho tro nhieu nen tang TikTok/Douyin/YouTube/Facebook/Instagram/X/Xiaohongshu,download,must,yes,partial,Tuy loc chan cua nguon; Douyin co the can YTDLP_COOKIES_FILE
+Dang ky dang nhap dang xuat,auth,must,yes,yes,JWT cookie + Bearer
+Ho so ca nhan va doi mat khau,auth,should,yes,yes,
+Dark mode luu localStorage,ui,should,yes,yes,
+Quan ly kenh them sua xoa,channels,must,yes,yes,
+Dong bo kenh lay video moi nhat,channels,must,yes,yes,Thu cong + dinh ky 15 phut
+Tu dong tai video moi,channels,must,yes,yes,Bat/tat theo kenh; job nen dong bo dinh ky
+Ghi livestream tu dong,channels,should,yes,yes,Ghi live ngay bang ffmpeg qua API/UI (bat dau dung tai file); dong bo tu ghi nhan buoi dang phat; ghi 24/7 quy mo lon can ha tang rieng
+Thu vien video tim kiem loc tai lai xoa,videos,must,yes,yes,
+Thu vien livestream,videos,should,yes,yes,
+Goi gia thang quy nam,upgrade,must,yes,yes,4 goi giong recon; quy x3 nam x12
+Mua them dung luong,upgrade,should,yes,yes,Gia/GB cau hinh qua env ADDON_PRICE_PER_GB_MONTH
+Don hang chuyen khoan QR xac nhan,upgrade,must,yes,partial,QR VietQR khi cau hinh ngan hang trong .env; mac dinh tu duyet khi chay local (AUTO_APPROVE_PAYMENTS)
+Chat ho tro user admin,support,should,yes,yes,Co FAB va badge chua doc
+Admin tong quan nguoi dung don hang,admin,should,yes,yes,
+Trang phap ly terms privacy disclaimer copyright,legal,should,yes,yes,Van ban viet moi
+Promo YYLive XHSLive,home,could,yes,yes,Lien ket ngoai
+Thong bao toast loi thanh cong,ui,should,yes,yes,
+Nguoi dung va noi dung that cua ban goc,platform,could,yes,skip,Ly do: du lieu so huu rieng cua ban goc
+API rieng cua ban goc,platform,could,yes,skip,Ly do: khong dung endpoint rieng
+Ghi live quy mo san xuat 24/7,infra,could,yes,skip,Ly do: can ha tang rieng; clone co khung ffmpeg

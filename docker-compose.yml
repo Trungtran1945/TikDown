@@ -1,0 +1,12 @@
+services:
+  tikdown:
+    build: .
+    ports:
+      - "8001:8001"
+    environment:
+      # Đặt SECRET_KEY thật khi dùng lâu dài; giá trị mặc định chỉ để chạy thử local.
+      SECRET_KEY: ${SECRET_KEY:-tikdown-doi-chuoi-bi-mat-nay-khi-production}
+    volumes:
+      - ./backend/data:/app/backend/data
+      - ./backend/storage:/app/backend/storage
+    restart: unless-stopped
